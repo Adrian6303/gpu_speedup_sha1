@@ -1,4 +1,4 @@
-# SHA-1 proof-of-work search: sequential C, threaded C, and CUDA
+# SHA-1 search: sequential C, threaded C, and CUDA
 
 This project searches for a 64-bit nonce `n` such that:
 
@@ -85,9 +85,8 @@ nvcc -arch=sm_86 -O2 -std=c++17 -Icpu gpu\sha1_search.cu cpu\sha1.c -o gpu\build
 .\gpu\build\sha1_search.exe 64656d6f a 1000000 0
 ```
 
-Before searching, the CUDA program runs three known-answer tests on the GPU
-(including binary and multi-block test data). It also verifies any reported
-GPU match with the host C SHA-1 implementation.
+The CUDA program verifies any reported GPU match with the host C SHA-1
+implementation.
 
 ## Three-way benchmark
 
@@ -101,8 +100,9 @@ time, and aggregate CUDA kernel time, plus CUDA process time and speedups.
 ```
 
 The script defaults to those values. Increase `-Attempts` if the median CUDA
-kernel time does not exceed the assignment's 2-second minimum; the script
-warns when it does not. CUDA work is split into bounded kernel launches so a
+kernel time does not exceed the assignment's 2-second minimum. Successful
+build output is suppressed so the benchmark results are easier to read; build
+errors are still shown. CUDA work is split into bounded kernel launches so a
 long search does not require one multi-second kernel on Windows. The reported
 CUDA kernel time is the aggregate event time around all chunks.
 
@@ -138,10 +138,6 @@ RTX 3050 Ti, 1.5 billion candidates, three runs, plugged in.
 | Serial C vs. threaded C | 8.89x |
 | Serial C vs. CUDA kernel | 86.42x |
 | Threaded C vs. CUDA kernel | 9.72x |
-
-The CUDA kernel median exceeds the assignment's 2-second minimum. An earlier
-CUDA-only check of this workload measured 2.616 s; it is not part of the
-three-way comparison above.
 
 ## Hardware used for previous measurements
 

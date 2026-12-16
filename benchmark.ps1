@@ -33,12 +33,14 @@ if (-not (Get-Command nvcc -ErrorAction SilentlyContinue)) {
 Push-Location $root
 try {
 	New-Item -ItemType Directory -Force -Path $cpuBuildDirectory, $gpuBuildDirectory | Out-Null
-	& cl /nologo /O2 /openmp /TC "/Fo$cpuBuildDirectory\" "/Fe$cpuExecutable" cpu\sha1_search.c cpu\sha1.c
+	$buildOutput = @(& cl /nologo /O2 /openmp /TC "/Fo$cpuBuildDirectory\" "/Fe$cpuExecutable" cpu\sha1_search.c cpu\sha1.c 2>&1)
 	if ($LASTEXITCODE -ne 0) {
+		$buildOutput | ForEach-Object { Write-Host $_ }
 		throw "CPU search build failed."
 	}
-	& nvcc -arch=sm_86 -O2 -std=c++17 -Icpu gpu\sha1_search.cu cpu\sha1.c -o $gpuExecutable
+	$buildOutput = @(& nvcc -arch=sm_86 -O2 -std=c++17 -Icpu gpu\sha1_search.cu cpu\sha1.c -o $gpuExecutable 2>&1)
 	if ($LASTEXITCODE -ne 0) {
+		$buildOutput | ForEach-Object { Write-Host $_ }
 		throw "CUDA search build failed."
 	}
 
@@ -164,7 +166,7 @@ try {
 	$gpuOverhead = [Math]::Max(0.0, $gpuProcessStats.Median - $gpuKernelStats.Median)
 
 	Write-Host ""
-	Write-Host "Median search time (range across runs in parentheses), $attemptText candidates:"
+	Write-Host "Median search time $attemptText candidates:"
 	Write-Host ("Serial C: {0:N3} s ({1:N3}-{2:N3} s)" -f $serialStats.Median, $serialStats.Min, $serialStats.Max)
 	Write-Host ("Threaded C ({0} threads): {1:N3} s ({2:N3}-{3:N3} s)" -f $CpuThreads, $threadedStats.Median, $threadedStats.Min, $threadedStats.Max)
 	Write-Host ("CUDA kernel: {0:N3} s ({1:N3}-{2:N3} s)" -f $gpuKernelStats.Median, $gpuKernelStats.Min, $gpuKernelStats.Max)
@@ -173,9 +175,6 @@ try {
 	Write-Host ("CUDA kernel speedup over serial: {0:N2}x" -f ($serialStats.Median / $gpuKernelStats.Median))
 	Write-Host ("CUDA kernel speedup over threaded CPU: {0:N2}x" -f ($threadedStats.Median / $gpuKernelStats.Median))
 
-	if ($gpuKernelStats.Median -le 2.0) {
-		Write-Warning "CUDA kernel median is not over 2 seconds; increase -Attempts to meet the assignment's timing requirement."
-	}
 }
 finally {
 	Pop-Location

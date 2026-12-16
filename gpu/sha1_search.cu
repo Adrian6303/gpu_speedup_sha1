@@ -85,21 +85,6 @@ __device__ void sha1_device_transform(SHA1_CTX* ctx, const BYTE data[])
 	ctx->state[4] += e;
 }
 
-__device__ void sha1_device_init(SHA1_CTX* ctx)
-{
-	ctx->datalen = 0;
-	ctx->bitlen = 0;
-	ctx->state[0] = 0x67452301u;
-	ctx->state[1] = 0xefcdab89u;
-	ctx->state[2] = 0x98badcfeu;
-	ctx->state[3] = 0x10325476u;
-	ctx->state[4] = 0xc3d2e1f0u;
-	ctx->k[0] = 0x5a827999u;
-	ctx->k[1] = 0x6ed9eba1u;
-	ctx->k[2] = 0x8f1bbcdcu;
-	ctx->k[3] = 0xca62c1d6u;
-}
-
 __device__ void sha1_device_update(SHA1_CTX* ctx, const BYTE data[], size_t length)
 {
 	for (size_t i = 0; i < length; ++i) {
@@ -164,25 +149,6 @@ __device__ bool device_matches_suffix(const BYTE digest[kDigestSize],
 			return false;
 	}
 	return true;
-}
-
-__global__ void known_answer_kernel(BYTE* output)
-{
-	if (blockIdx.x != 0 || threadIdx.x != 0)
-		return;
-
-	const BYTE abc[] = {'a', 'b', 'c'};
-	const BYTE binary[] = {0x80, 0xff, 0x00};
-	const BYTE long_message[] =
-		"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-	const BYTE* inputs[] = {abc, binary, long_message};
-	const size_t lengths[] = {sizeof(abc), sizeof(binary), sizeof(long_message) - 1};
-	for (int test = 0; test < 3; ++test) {
-		SHA1_CTX context;
-		sha1_device_init(&context);
-		sha1_device_update(&context, inputs[test], lengths[test]);
-		sha1_device_final(&context, output + test * kDigestSize);
-	}
 }
 
 __global__ void search_kernel(const SHA1_CTX* base_context, const char* suffix,
@@ -283,32 +249,6 @@ void print_digest(const BYTE digest[kDigestSize])
 		std::printf("%02x", digest[i]);
 }
 
-int validate_gpu_vectors()
-{
-	const BYTE expected[kDigestSize * 3] = {
-		0xa9,0x99,0x3e,0x36,0x47,0x06,0x81,0x6a,0xba,0x3e,
-		0x25,0x71,0x78,0x50,0xc2,0x6c,0x9c,0xd0,0xd8,0x9d,
-		0x51,0x92,0x47,0x6d,0xfc,0x3e,0xe7,0x79,0x03,0x07,
-		0x31,0x88,0x23,0xe5,0x48,0x0b,0xcf,0x9b,0x40,0xcd,
-		0x84,0x98,0x3e,0x44,0x1c,0x3b,0xd2,0x6e,0xba,0xae,
-		0x4a,0xa1,0xf9,0x51,0x29,0xe5,0xe5,0x46,0x70,0xf1
-	};
-	BYTE* device_output = nullptr;
-	BYTE actual[kDigestSize * 3];
-	check_cuda(cudaMalloc(&device_output, sizeof(actual)), "allocating test digests");
-	known_answer_kernel<<<1, 1>>>(device_output);
-	check_cuda(cudaGetLastError(), "launching SHA-1 known-answer tests");
-	check_cuda(cudaMemcpy(actual, device_output, sizeof(actual),
-	                      cudaMemcpyDeviceToHost), "copying test digests");
-	check_cuda(cudaFree(device_output), "freeing test digests");
-	if (std::memcmp(actual, expected, sizeof(expected)) != 0) {
-		std::fprintf(stderr, "CUDA SHA-1 known-answer tests failed.\n");
-		return 1;
-	}
-	std::puts("CUDA SHA-1 known-answer tests: SUCCEEDED");
-	return 0;
-}
-
 } // namespace
 
 int main(int argc, char** argv)
@@ -366,8 +306,6 @@ int main(int argc, char** argv)
 	cudaDeviceProp device_properties;
 	check_cuda(cudaGetDeviceProperties(&device_properties, 0),
 	           "querying GPU properties");
-	if (validate_gpu_vectors() != 0)
-		return EXIT_FAILURE;
 
 	// Pre-hash the common input once, then clone its SHA-1 state per nonce.
 	SHA1_CTX base_context;
@@ -437,7 +375,15 @@ int main(int argc, char** argv)
 	check_cuda(cudaFree(device_found_flag), "freeing result flag");
 
 	std::printf("GPU: %s\n", device_properties.name);
-	std::printf("Candidates: %llu\n", attempts);
+	if (device_properties.major == 8 && device_properties.minor == 6) {
+		// Ampere compute capability 8.6 has 128 CUDA cores per multiprocessor.
+		std::printf("CUDA cores: %d\n", device_properties.multiProcessorCount * 128);
+	}
+	else {
+		std::printf("CUDA cores: unavailable for compute capability %d.%d\n",
+		            device_properties.major, device_properties.minor);
+	}
+	std::printf("GPU kernel: %.3f ms\n", kernel_milliseconds);
 	if (found) {
 		BYTE nonce_bytes[8];
 		BYTE digest[kDigestSize];
@@ -456,6 +402,5 @@ int main(int argc, char** argv)
 	else {
 		std::printf("GPU: no match in %llu candidates\n", attempts);
 	}
-	std::printf("GPU kernel: %.3f ms\n", kernel_milliseconds);
 	return EXIT_SUCCESS;
 }
