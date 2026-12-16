@@ -19,12 +19,13 @@ constexpr unsigned int kThreadsPerBlock = 256;
 constexpr unsigned long long kMaxCandidatesPerLaunch = 1ULL << 24;
 constexpr int kDigestSize = SHA1_BLOCK_SIZE;
 
+// Rotates a 32-bit word left for SHA-1 operations.
 __device__ __forceinline__ WORD rotate_left(WORD value, unsigned int bits)
 {
 	return (value << bits) | (value >> (32 - bits));
 }
 
-// Device adaptation of the SHA-1 compression routine from cpu/sha1.c.
+// Performs SHA-1's 80-round compression on one 512-bit block on the GPU.
 __device__ void sha1_device_transform(SHA1_CTX* ctx, const BYTE data[])
 {
 	WORD a, b, c, d, e, i, j, t, words[80];
@@ -85,6 +86,7 @@ __device__ void sha1_device_transform(SHA1_CTX* ctx, const BYTE data[])
 	ctx->state[4] += e;
 }
 
+// Adds message bytes to the context and transforms each complete 64-byte block.
 __device__ void sha1_device_update(SHA1_CTX* ctx, const BYTE data[], size_t length)
 {
 	for (size_t i = 0; i < length; ++i) {
@@ -97,6 +99,7 @@ __device__ void sha1_device_update(SHA1_CTX* ctx, const BYTE data[], size_t leng
 	}
 }
 
+// Applies SHA-1 padding and writes the final 20-byte digest.
 __device__ void sha1_device_final(SHA1_CTX* ctx, BYTE digest[])
 {
 	WORD i = ctx->datalen;
@@ -134,6 +137,7 @@ __device__ void sha1_device_final(SHA1_CTX* ctx, BYTE digest[])
 	}
 }
 
+// Checks whether a digest ends with the requested hexadecimal suffix.
 __device__ bool device_matches_suffix(const BYTE digest[kDigestSize],
                                       const char* suffix, int length)
 {
@@ -151,6 +155,7 @@ __device__ bool device_matches_suffix(const BYTE digest[kDigestSize],
 	return true;
 }
 
+// Tests one nonce per CUDA thread and records the lowest matching nonce.
 __global__ void search_kernel(const SHA1_CTX* base_context, const char* suffix,
                               int suffix_length, unsigned long long start_nonce,
                               unsigned long long attempts,
@@ -176,6 +181,7 @@ __global__ void search_kernel(const SHA1_CTX* base_context, const char* suffix,
 	}
 }
 
+// Reports CUDA runtime errors and exits if an operation failed.
 void check_cuda(cudaError_t result, const char* operation)
 {
 	if (result != cudaSuccess) {
@@ -185,6 +191,7 @@ void check_cuda(cudaError_t result, const char* operation)
 	}
 }
 
+// Converts a lowercase hexadecimal character to its numeric value.
 int hex_value(char value)
 {
 	if (value >= '0' && value <= '9')
@@ -194,6 +201,7 @@ int hex_value(char value)
 	return -1;
 }
 
+// Decodes an even-length hexadecimal string into bytes.
 bool parse_hex_buffer(const char* text, std::vector<BYTE>* buffer)
 {
 	const size_t length = std::strlen(text);
@@ -210,6 +218,7 @@ bool parse_hex_buffer(const char* text, std::vector<BYTE>* buffer)
 	return true;
 }
 
+// Parses a non-negative decimal integer.
 bool parse_unsigned(const char* text, unsigned long long* value)
 {
 	if (text[0] == '\0' || text[0] == '-')
@@ -223,6 +232,7 @@ bool parse_unsigned(const char* text, unsigned long long* value)
 	return true;
 }
 
+// Checks whether a host-computed digest ends with the requested suffix.
 bool host_matches_suffix(const BYTE digest[kDigestSize], const std::string& suffix)
 {
 	const int first_nibble = 40 - static_cast<int>(suffix.size());
@@ -237,12 +247,14 @@ bool host_matches_suffix(const BYTE digest[kDigestSize], const std::string& suff
 	return true;
 }
 
+// Encodes a nonce as an 8-byte little-endian value.
 void encode_nonce(unsigned long long nonce, BYTE bytes[8])
 {
 	for (int i = 0; i < 8; ++i)
 		bytes[i] = static_cast<BYTE>(nonce >> (i * 8));
 }
 
+// Prints a 20-byte SHA-1 digest in lowercase hexadecimal.
 void print_digest(const BYTE digest[kDigestSize])
 {
 	for (int i = 0; i < kDigestSize; ++i)
@@ -251,6 +263,7 @@ void print_digest(const BYTE digest[kDigestSize])
 
 } // namespace
 
+// Validates arguments, runs the CUDA search, verifies its result, and prints timings.
 int main(int argc, char** argv)
 {
 	if (argc < 4 || argc > 5) {

@@ -7,6 +7,7 @@
 
 #include "sha1.h"
 
+/* Converts one lowercase hexadecimal character to its numeric value. */
 static int hex_value(char value)
 {
 	if (value >= '0' && value <= '9')
@@ -16,6 +17,7 @@ static int hex_value(char value)
 	return -1;
 }
 
+/* Parses a non-negative decimal integer into an unsigned value. */
 static int parse_unsigned(const char* text, unsigned long long* value)
 {
 	char* end;
@@ -31,6 +33,7 @@ static int parse_unsigned(const char* text, unsigned long long* value)
 	return 1;
 }
 
+/* Decodes an even-length hexadecimal string into an allocated byte buffer. */
 static int parse_hex_buffer(const char* text, BYTE** buffer, size_t* length)
 {
 	size_t i;
@@ -56,6 +59,7 @@ static int parse_hex_buffer(const char* text, BYTE** buffer, size_t* length)
 	return 1;
 }
 
+/* Encodes a nonce as an 8-byte little-endian value. */
 static void encode_nonce(unsigned long long nonce, BYTE bytes[8])
 {
 	int i;
@@ -63,6 +67,7 @@ static void encode_nonce(unsigned long long nonce, BYTE bytes[8])
 		bytes[i] = (BYTE)(nonce >> (i * 8));
 }
 
+/* Checks whether a SHA-1 digest ends with the requested hexadecimal suffix. */
 static int matches_suffix(const BYTE digest[SHA1_BLOCK_SIZE],
                           const char* suffix, size_t suffix_length)
 {
@@ -79,6 +84,7 @@ static int matches_suffix(const BYTE digest[SHA1_BLOCK_SIZE],
 	return 1;
 }
 
+/* Prints a 20-byte SHA-1 digest in lowercase hexadecimal. */
 static void print_digest(const BYTE digest[SHA1_BLOCK_SIZE])
 {
 	int i;
@@ -86,6 +92,7 @@ static void print_digest(const BYTE digest[SHA1_BLOCK_SIZE])
 		printf("%02x", digest[i]);
 }
 
+/* Validates arguments, searches nonce ranges in parallel, and prints the result. */
 int main(int argc, char* argv[])
 {
 	BYTE* buffer = NULL;
