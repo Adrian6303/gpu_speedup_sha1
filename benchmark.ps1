@@ -1,3 +1,4 @@
+# Benchmark workload and repetition settings.
 param(
 	[UInt64]$Attempts = 1500000000,
 	[ValidateRange(1, 25)]
@@ -6,6 +7,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Paths and shared search input used by all implementations.
 $root = $PSScriptRoot
 $cpuBuildDirectory = Join-Path $root "cpu\build"
 $gpuBuildDirectory = Join-Path $root "gpu\build"
@@ -15,11 +18,9 @@ $bufferHex = -join (0..127 | ForEach-Object { $_.ToString("x2") })
 $suffix = "80bfe6c"
 $startNonce = [UInt64]0
 
+# Check the requested workload and compiler environment.
 if ($Attempts -lt 1 -or $CpuThreads -lt 1) {
 	throw "Attempts and CpuThreads must be positive integers."
-}
-if ($Attempts -gt ([UInt64]::MaxValue - $startNonce)) {
-	throw "Attempt range overflows the unsigned 64-bit nonce range."
 }
 if (-not (Get-Command cl -ErrorAction SilentlyContinue) -or
 	[string]::IsNullOrWhiteSpace($env:INCLUDE) -or
@@ -32,13 +33,14 @@ if (-not (Get-Command nvcc -ErrorAction SilentlyContinue)) {
 
 Push-Location $root
 try {
+	# Build the CPU and CUDA search executables.
 	New-Item -ItemType Directory -Force -Path $cpuBuildDirectory, $gpuBuildDirectory | Out-Null
-	$buildOutput = @(& cl /nologo /O2 /openmp /TC "/Fo$cpuBuildDirectory\" "/Fe$cpuExecutable" cpu\sha1_search.c cpu\sha1.c 2>&1)
+	$buildOutput = @(& cl /nologo /O2 /openmp "/Fo$cpuBuildDirectory\" "/Fe$cpuExecutable" cpu\sha1_search.c cpu\sha1.c 2>&1)
 	if ($LASTEXITCODE -ne 0) {
 		$buildOutput | ForEach-Object { Write-Host $_ }
 		throw "CPU search build failed."
 	}
-	$buildOutput = @(& nvcc -arch=sm_86 -O2 -std=c++17 -Icpu gpu\sha1_search.cu cpu\sha1.c -o $gpuExecutable 2>&1)
+	$buildOutput = @(& nvcc -arch=sm_86 -O2 -Icpu gpu\sha1_search.cu cpu\sha1.c -o $gpuExecutable 2>&1)
 	if ($LASTEXITCODE -ne 0) {
 		$buildOutput | ForEach-Object { Write-Host $_ }
 		throw "CUDA search build failed."
@@ -49,6 +51,7 @@ try {
 	$warmupArguments = @($bufferHex, $suffix, "10000", $startText)
 	$arguments = @($bufferHex, $suffix, $attemptText, $startText)
 
+	# Run one implementation and parse its timing, thread count, and match.
 	function Invoke-Search {
 		param(
 			[string]$Executable,
@@ -117,6 +120,7 @@ try {
 		}
 	}
 
+	# Warm up each implementation and confirm OpenMP starts the requested team.
 	Write-Host "Warming up serial C, threaded C, and CUDA..."
 	$serialWarmup = Invoke-Search $cpuExecutable $warmupArguments "CPU" 1
 	$threadedWarmup = Invoke-Search $cpuExecutable $warmupArguments "CPU" $CpuThreads
@@ -128,6 +132,8 @@ try {
 	$serialRuns = @()
 	$threadedRuns = @()
 	$gpuRuns = @()
+
+	# Time repeated equivalent searches and check that all find the same match.
 	for ($run = 1; $run -le $Runs; $run++) {
 		$serial = Invoke-Search $cpuExecutable $arguments "CPU" 1
 		$threaded = Invoke-Search $cpuExecutable $arguments "CPU" $CpuThreads
@@ -141,6 +147,7 @@ try {
 		Write-Host "Completed run $run of $Runs."
 	}
 
+	# Return the median and min/max timing over a set of runs.
 	function Get-Stats {
 		param([double[]]$Values)
 
@@ -159,6 +166,7 @@ try {
 		}
 	}
 
+	# Summarize timings and report relative search speeds.
 	$serialStats = Get-Stats @($serialRuns | ForEach-Object { $_.SearchSeconds })
 	$threadedStats = Get-Stats @($threadedRuns | ForEach-Object { $_.SearchSeconds })
 	$gpuKernelStats = Get-Stats @($gpuRuns | ForEach-Object { $_.KernelMilliseconds / 1000.0 })
@@ -174,8 +182,8 @@ try {
 	Write-Host ("Threaded CPU speedup over serial: {0:N2}x" -f ($serialStats.Median / $threadedStats.Median))
 	Write-Host ("CUDA kernel speedup over serial: {0:N2}x" -f ($serialStats.Median / $gpuKernelStats.Median))
 	Write-Host ("CUDA kernel speedup over threaded CPU: {0:N2}x" -f ($threadedStats.Median / $gpuKernelStats.Median))
-
 }
 finally {
+	# Restore the caller's original working directory, including on failure.
 	Pop-Location
 }
