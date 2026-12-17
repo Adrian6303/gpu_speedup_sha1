@@ -261,7 +261,7 @@ void print_digest(const BYTE digest[kDigestSize])
 		std::printf("%02x", digest[i]);
 }
 
-} // namespace
+}
 
 // Validates arguments, runs the CUDA search, verifies its result, and prints timings.
 int main(int argc, char** argv)

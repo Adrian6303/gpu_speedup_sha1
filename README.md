@@ -26,8 +26,8 @@ benchmark only, not for security-sensitive applications.
 - `cpu\build\` and `gpu\build\`: generated executables and compiler outputs
 - `benchmark.ps1`: builds and benchmarks all three search modes
 
-Build output folders are ignored by Git and are created automatically by the
-benchmark script or the build commands below.
+Build output folders are ignored by Git. The benchmark script creates them
+automatically; for manual builds, make sure the relevant folder already exists.
 
 ## Requirements
 
@@ -45,8 +45,7 @@ the `-arch` value if building for a different GPU.
 Build and run the original CPU tests:
 
 ```powershell
-New-Item -ItemType Directory -Force cpu\build | Out-Null
-cl /nologo /W4 /TC /Focpu\build\ cpu\sha1.c cpu\sha1_test.c /Fecpu\build\sha1_test.exe
+cl /Focpu\build\ cpu\sha1.c cpu\sha1_test.c /Fecpu\build\sha1_test.exe
 if ($LASTEXITCODE -eq 0) { .\cpu\build\sha1_test.exe }
 ```
 
@@ -55,17 +54,13 @@ if ($LASTEXITCODE -eq 0) { .\cpu\build\sha1_test.exe }
 Build the CPU executable with OpenMP enabled:
 
 ```powershell
-New-Item -ItemType Directory -Force cpu\build | Out-Null
-cl /nologo /W4 /O2 /openmp /TC /Focpu\build\ /Fecpu\build\sha1_search.exe cpu\sha1_search.c cpu\sha1.c
+cl /O2 /openmp /Focpu\build\ /Fecpu\build\sha1_search.exe cpu\sha1_search.c cpu\sha1.c
 ```
 
-CPU usage:
-
-```text
-cpu\build\sha1_search.exe <buffer-hex> <lowercase-hex-suffix> <attempts> [start-nonce] [threads]
-```
-
-For example, find a digest ending in `a` in a search starting at nonce zero:
+The CPU search takes the input bytes as hexadecimal, the desired suffix, the
+number of candidates, and optionally a start nonce and thread count. For
+example, search one million candidates from nonce zero for a digest ending in
+`a`:
 
 ```powershell
 .\cpu\build\sha1_search.exe 64656d6f a 1000000 0 1
@@ -80,8 +75,7 @@ digits; the buffer must be encoded as even-length lowercase hex.
 Build and run the CUDA executable:
 
 ```powershell
-New-Item -ItemType Directory -Force gpu\build | Out-Null
-nvcc -arch=sm_86 -O2 -std=c++17 -Icpu gpu\sha1_search.cu cpu\sha1.c -o gpu\build\sha1_search.exe
+nvcc -arch=sm_86 -O2 -Icpu gpu\sha1_search.cu cpu\sha1.c -o gpu\build\sha1_search.exe
 .\gpu\build\sha1_search.exe 64656d6f a 1000000 0
 ```
 
@@ -100,11 +94,10 @@ time, and aggregate CUDA kernel time, plus CUDA process time and speedups.
 ```
 
 The script defaults to those values. Increase `-Attempts` if the median CUDA
-kernel time does not exceed the assignment's 2-second minimum. Successful
-build output is suppressed so the benchmark results are easier to read; build
-errors are still shown. CUDA work is split into bounded kernel launches so a
-long search does not require one multi-second kernel on Windows. The reported
-CUDA kernel time is the aggregate event time around all chunks.
+kernel time does not exceed the assignment's 2-second minimum. CUDA work is
+split into bounded kernel launches so a long search does not require one
+multi-second kernel on Windows. The reported CUDA kernel time is the aggregate
+event time around all chunks.
 
 Timing interpretation:
 
@@ -123,7 +116,11 @@ default range.
 
 ### Recorded results
 
-RTX 3050 Ti, 1.5 billion candidates, three runs, plugged in.
+Hardware: 12th Gen Intel Core i7-12700H (2.30 GHz base, 14 cores / 20 logical
+processors) and NVIDIA GeForce RTX 3050 Ti Laptop GPU (2,560 CUDA cores,
+4.0 GB dedicated and 7.8 GB shared GPU memory).
+
+Run conditions: 1.5 billion candidates, three runs, plugged in.
 
 | Metric | Median | Range |
 |---|---:|---:|
@@ -133,22 +130,14 @@ RTX 3050 Ti, 1.5 billion candidates, three runs, plugged in.
 | CUDA process | 2.525 s | — |
 | CUDA non-kernel overhead | 0.110 s | — |
 
+Ranges are min–max across the three runs. The script reports medians only for
+CUDA process time and non-kernel overhead.
+
 | Speedup comparison | Speedup |
 |---|---:|
 | Serial C vs. threaded C | 8.89x |
 | Serial C vs. CUDA kernel | 86.42x |
 | Threaded C vs. CUDA kernel | 9.72x |
-
-## Hardware used for previous measurements
-
-- CPU: 12th Gen Intel Core i7-12700H, 2.30 GHz base speed, 1 socket,
-  14 cores / 20 logical processors
-- GPU: NVIDIA GeForce RTX 3050 Ti Laptop GPU, 2,560 CUDA cores,
-  4.0 GB dedicated and 7.8 GB shared GPU memory
-
-Older benchmark numbers in this repository were produced by a different
-candidate format and workload, so they are not directly comparable to this
-`B || LE64(n)` three-way benchmark.
 
 ## Source
 
